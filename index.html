@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô Phỏng Dải Ngân Hà 3D - Tối Ưu Đa Thiết Bị</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Thư viện Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    
+    <!-- Post-Processing dependencies for Bloom Effect -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/Pass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/ConvolutionShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+    
+    <!-- Dat.GUI cho giao diện người dùng -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dat-gui/0.7.7/dat.gui.min.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden; 
+            background-color: #000000;
+            font-family: 'Inter', sans-serif;
+            color: white;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+        }
+        
+        /* === TỐI ƯU GIAO DIỆN CHÍNH (MOBILE FIRST) === */
+        #controls {
+            position: absolute;
+            top: 1rem;
+            left: 1rem;
+            padding: 0.75rem;
+            background: rgba(10, 10, 25, 0.95);
+            border-radius: 12px;
+            z-index: 100;
+            user-select: none;
+            border: 1px solid rgba(50, 50, 80, 0.5);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.8);
+            transition: all 0.3s;
+        }
+        
+        /* Ẩn dat.GUI trên di động */
+        @media (max-width: 640px) {
+            #gui {
+                display: none; 
+            }
+            #controls {
+                left: 50%;
+                transform: translateX(-50%);
+                width: calc(100% - 2rem);
+                padding: 0.5rem;
+            }
+            #quick-views {
+                display: grid;
+                grid-template-columns: repeat(2, 1fr);
+                gap: 0.5rem;
+            }
+        }
+
+        /* Nút chung */
+        .control-button {
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 0.875rem; 
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .control-button:hover {
+            opacity: 0.9;
+        }
+        .control-button:active {
+            transform: scale(0.98);
+        }
+
+        /* Modal styling */
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            display: none; 
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        .modal.active {
+             display: flex;
+        }
+        .modal-content {
+            background: #1e293b;
+            padding: 2rem;
+            border-radius: 12px;
+            max-width: 90%;
+            width: 400px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            border: 1px solid #334155;
+            transform: scale(0.95);
+            opacity: 0;
+            transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+        }
+        .modal.active .modal-content {
+            transform: scale(1);
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+    
+    <!-- Bảng điều khiển hướng dẫn và Góc nhìn nhanh -->
+    <div id="controls" class="space-y-3">
+        <h2 class="text-lg font-bold text-indigo-400 border-b border-gray-700 pb-2">🌌 Dải Ngân Hà 3D</h2>
+        
+        <!-- Hướng dẫn điều khiển -->
+        <div class="text-xs text-gray-400 space-y-1 md:block hidden">
+            <p><strong>Di chuyển:</strong> Kéo chuột trái/Chạm và kéo.</p>
+            <p><strong>Zoom:</strong> Cuộn chuột/Chụm hai ngón tay.</p>
+            <p><strong>Tương tác:</strong> Nhấp vào Lõi hoặc Mặt Trời!</p>
+        </div>
+
+        <!-- Góc Nhìn Nhanh (Quick Views) -->
+        <div id="quick-views" class="flex flex-wrap gap-2 mb-3">
+            <button class="control-button bg-purple-600 text-white flex-1" onclick="setCameraPreset('GalaxyWide')">
+                Tổng Quan
+            </button>
+            <button class="control-button bg-cyan-600 text-white flex-1" onclick="setCameraPreset('SolarSystemView')">
+                Hệ Mặt Trời
+            </button>
+            <button class="control-button bg-red-600 text-white flex-1" onclick="setCameraPreset('CoreCloseUp')">
+                Lõi Thiên Hà
+            </button>
+        </div>
+
+        <!-- Chế độ Tự động Quay -->
+        <div class="flex gap-2">
+            <button id="orbit-toggle-btn" class="control-button text-gray-900 flex-1" onclick="toggleOrbitMode()">
+                <span id="orbit-text">Tắt Bay Tự Động</span>
+            </button>
+             <button id="reset-camera-btn" class="control-button bg-gray-500 text-white w-2/5" onclick="resetCamera()">
+                Đặt Lại
+            </button>
+        </div>
+    </div>
+    
+    <!-- Bảng thông tin Khoa Học (Fact Panel) -->
+    <div id="fact-panel" class="p-4 bg-gray-900 bg-opacity-80 rounded-xl shadow-2xl border border-gray-700 text-sm transition-opacity duration-500 absolute bottom-1 right-1 w-72 max-w-[90vw] md:w-96">
+        <h3 class="text-lg font-semibold text-teal-400 mb-2">🔭 Khoa Học Về Ngân Hà</h3>
+        <p id="current-fact" class="text-gray-200 min-h-[4rem] flex items-center transition-opacity duration-500"></p>
+        <p class="text-xs text-gray-500 mt-2 text-right">Fact mới sau mỗi 10 giây...</p>
+    </div>
+
+    <!-- Modal Hiển Thị Thông Tin Tương Tác -->
+    <div id="info-modal" class="modal" onclick="this.classList.remove('active');">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <h3 id="modal-title" class="text-2xl font-bold text-yellow-400 mb-3 border-b border-gray-600 pb-2"></h3>
+            <p id="modal-content" class="text-gray-200 text-base leading-relaxed"></p>
+            <button class="mt-4 w-full bg-indigo-500 text-white py-2 rounded-lg font-semibold hover:bg-indigo-600 transition duration-150" onclick="document.getElementById('info-modal').classList.remove('active');">
+                Đóng
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // === KHAI BÁO BIẾN TOÀN CỤC ===
+        let scene, camera, renderer, composer, clock, bloomPass; 
+        let isDragging = false;
+        let previousMousePosition = { x: 0, y: 0 };
+        let galacticObjects = []; 
+        let andromedaGroup; 
+        let solarSystemMarker, galacticCore; 
+        let twinkleStars; 
+        let nebulaObjects = {}; 
+        let galacticDustMesh; // Thay thế cho Galactic Dust cũ
+        let collisionLine; // Đường line cho hiệu ứng va chạm
+        
+        // Raycasting cho tương tác
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        let clickableObjects = []; 
+        
+        // Cài đặt góc nhìn ban đầu
+        const INITIAL_CAMERA_DISTANCE = 2000;
+        const INITIAL_H_ANGLE = 0;
+        const INITIAL_V_ANGLE = 0.5; 
+        
+        let cameraDistance = INITIAL_CAMERA_DISTANCE; 
+        let cameraAngle = { horizontal: INITIAL_H_ANGLE, vertical: INITIAL_V_ANGLE }; 
+        const GALACTIC_SIZE = 1500; 
+
+        // Camera Lerping Target
+        let targetCamera = { distance: INITIAL_CAMERA_DISTANCE, hAngle: INITIAL_H_ANGLE, vAngle: INITIAL_V_ANGLE };
+        const LERP_FACTOR = 0.05; 
+
+        const ANDROMEDA_INITIAL_POSITION = new THREE.Vector3(6000, 1500, 8000); 
+        const ANDROMEDA_COLLISION_POSITION = new THREE.Vector3(100, 50, 200); 
+        const COLLISION_SPEED = 300; 
+        
+        // CAMERA PRESETS
+        const CAMERA_PRESETS = {
+            'GalaxyWide': { dist: 3500, hAngle: 0, vAngle: Math.PI / 8 },
+            'SolarSystemView': { dist: 500, hAngle: Math.PI * 1.5, vAngle: 0.1 },
+            'CoreCloseUp': { dist: 150, hAngle: Math.PI / 2 + 0.2, vAngle: 0 },
+            'Initial': { dist: INITIAL_CAMERA_DISTANCE, hAngle: INITIAL_H_ANGLE, vAngle: INITIAL_V_ANGLE }
+        };
+
+        // Cài đặt GUI và State (Đã thêm isOrbiting)
+        const settings = {
+            bloomStrength: 1.8, 
+            bloomRadius: 0.7,
+            bloomThreshold: 0.001, 
+            rotationSpeed: 0.0002, 
+            showDarkMatter: true,
+            isOrbiting: true, // Mặc định là TỰ ĐỘNG QUAY
+            collisionMode: false, 
+            showNebula1: true, showNebula2: true, showNebula3: true, showNebula4: true,
+            darkMatterOpacity: 0.02, // <--- ĐÃ SỬA LỖI: Thêm thuộc tính bị thiếu
+            resetCamera: () => resetCamera(),
+        };
+
+        const FACTS = [
+            "Dải Ngân Hà của chúng ta là một thiên hà xoắn ốc có thanh chắn (barred spiral galaxy).",
+            "Lõi Thiên Hà chứa Lỗ Đen Siêu Khổng Lồ Sagittarius A* (Sgr A*) với khối lượng gấp 4 triệu lần Mặt Trời.",
+            "Tốc độ quay của Mặt Trời quanh tâm thiên hà là khoảng 220 km/giây. Mất 230 triệu năm để hoàn thành một vòng.",
+            "Thiên Hà Tiên Nữ (Andromeda) đang tiến lại gần Dải Ngân Hà với tốc độ 110 km/giây. Chúng sẽ va chạm sau khoảng 4.5 tỷ năm, tạo thành 'Milkomeda'.",
+            "Thiên hà có đường kính khoảng 100,000 năm ánh sáng và ước tính chứa từ 200 đến 400 tỷ ngôi sao.",
+            "Hệ Mặt Trời của chúng ta nằm ở rìa cánh tay xoắn ốc Orion, cách trung tâm thiên hà khoảng 26,000 năm ánh sáng.",
+            "Hơn 90% khối lượng thiên hà được cho là đến từ Vật Chất Tối (Dark Matter), một chất liệu vô hình và bí ẩn.",
+            "Cụm Sao Cầu là những cụm sao rất già, chúng quay quanh thiên hà trong một quầng sáng hình cầu rộng lớn."
+        ];
+        
+        const OBJECT_INFO = {
+            'core': {
+                title: "⚫ Lõi Thiên Hà (Sagittarius A*)",
+                content: "Đây là trung tâm của Dải Ngân Hà, nơi ngự trị của một Lỗ Đen Siêu Khổng Lồ (Supermassive Black Hole) được gọi là Sagittarius A*. Khối lượng của nó gấp khoảng 4 triệu lần Mặt Trời. Ánh sáng rực rỡ xung quanh là từ các ngôi sao và khí gas quay cực nhanh trước khi bị hấp thụ."
+            },
+            'sun': {
+                title: "☀️ Hệ Mặt Trời",
+                content: "Vị trí của chúng ta trong Dải Ngân Hà, nằm trên Cánh tay xoắn ốc Orion, cách trung tâm khoảng 26,000 năm ánh sáng. Hệ Mặt Trời di chuyển với tốc độ khoảng 828,000 km/h, nhưng vẫn mất 230 triệu năm để hoàn thành một vòng quỹ đạo."
+            },
+            'andromeda': {
+                title: "💫 Thiên Hà Tiên Nữ (Andromeda)",
+                content: "Thiên Hà lớn nhất trong Nhóm Địa Phương, cách chúng ta khoảng 2.5 triệu năm ánh sáng. Andromeda đang lao về phía Dải Ngân Hà với tốc độ cực lớn, dẫn đến sự kiện va chạm Milkomeda sau khoảng 4.5 tỷ năm."
+            },
+            'nebula1': {
+                title: "🔴 Tinh Vân Thợ Săn (Mô phỏng)",
+                content: "Tinh vân là các đám mây khổng lồ của khí và bụi, nơi các ngôi sao được sinh ra. Tinh vân này có màu đỏ chủ đạo, đại diện cho hydro bị ion hóa (H-alpha) dưới ánh sáng của các ngôi sao trẻ, nóng."
+            }
+        };
+
+
+        // === HÀM HỖ TRỢ ===
+
+        /**
+         * Chuyển đổi trạng thái tự động quay camera.
+         */
+        function toggleOrbitMode() {
+            settings.isOrbiting = !settings.isOrbiting;
+            const btn = document.getElementById('orbit-toggle-btn');
+            const textSpan = document.getElementById('orbit-text');
+            if (settings.isOrbiting) {
+                btn.classList.remove('bg-yellow-600');
+                btn.classList.add('bg-green-500');
+                textSpan.textContent = 'Tắt Bay Tự Động';
+                // Khi bật orbit, đồng bộ hóa target angle với current angle
+                targetCamera.hAngle = cameraAngle.horizontal; 
+                targetCamera.vAngle = cameraAngle.vertical;
+            } else {
+                btn.classList.remove('bg-green-500');
+                btn.classList.add('bg-yellow-600');
+                textSpan.textContent = 'Bật Bay Tự Động';
+            }
+        }
+
+        function showModal(title, content) {
+            const modal = document.getElementById('info-modal');
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-content').textContent = content;
+            modal.classList.add('active');
+        }
+
+        function resetCamera() {
+            setCameraPreset('Initial');
+            // Đặt lại trạng thái orbit về mặc định
+            if (!settings.isOrbiting) toggleOrbitMode();
+        }
+        
+        function setCameraPreset(presetName) {
+            const preset = CAMERA_PRESETS[presetName];
+            if (preset) {
+                targetCamera.distance = preset.dist;
+                targetCamera.hAngle = preset.hAngle;
+                targetCamera.vAngle = preset.vAngle;
+            }
+        }
+
+
+        // === CẤU TRÚC THIÊN HÀ VÀ TƯƠNG TÁC ===
+
+        /**
+         * Tạo Lõi Thiên Hà (Galactic Core)
+         */
+        function createGalacticCore(radius, density, coreColor) {
+            const group = new THREE.Group();
+
+            // 1. Các điểm sao lờ mờ xung quanh
+            const geometry = new THREE.BufferGeometry();
+            const vertices = [];
+            
+            for (let i = 0; i < density / 2; i++) { 
+                const x = THREE.MathUtils.randFloatSpread(radius * 2);
+                const y = THREE.MathUtils.randFloatSpread(radius / 4); 
+                const z = THREE.MathUtils.randFloatSpread(radius * 2);
+                
+                const distanceSq = x*x + z*z + y*y * 4; 
+                if (distanceSq < radius * radius * 4 && Math.abs(y) < radius / 8) {
+                    vertices.push(x, y, z);
+                }
+            }
+            
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            
+            const material = new THREE.PointsMaterial({
+                color: coreColor,
+                size: 7, 
+                sizeAttenuation: true,
+                blending: THREE.AdditiveBlending, 
+                transparent: true,
+                opacity: 0.15 
+            });
+            
+            const corePoints = new THREE.Points(geometry, material);
+            group.add(corePoints);
+
+            // 2. Điểm nhấn trung tâm (Sgr A* + Flare Effect)
+            const centerGeometry = new THREE.SphereGeometry(radius * 0.3, 32, 32); 
+            const centerMaterial = new THREE.MeshBasicMaterial({ 
+                color: coreColor, 
+                transparent: true,
+                opacity: 0.3,
+                blending: THREE.AdditiveBlending 
+            });
+            const blackHoleMarker = new THREE.Mesh(centerGeometry, centerMaterial);
+            blackHoleMarker.scale.set(3.0, 3.0, 3.0); 
+            blackHoleMarker.name = 'CoreMarker';
+            
+            group.add(blackHoleMarker);
+            
+            group.name = 'GalacticCore';
+            group.userData = { type: 'core' };
+            
+            galacticCore = group; 
+            return group;
+        }
+
+        /**
+         * Tạo vị trí của Hệ Mặt Trời (Sun Marker)
+         */
+        function createSolarSystemMarker() {
+            const SUN_DISTANCE = GALACTIC_SIZE * 0.55; 
+            const SUN_ANGLE = Math.PI / 2 + 0.5; 
+
+            const x = SUN_DISTANCE * Math.sin(SUN_ANGLE);
+            const z = SUN_DISTANCE * Math.cos(SUN_ANGLE);
+            const y = 0; 
+
+            const geometry = new THREE.SphereGeometry(30, 16, 16); 
+            const material = new THREE.MeshBasicMaterial({ 
+                color: 0xffd700, 
+                transparent: true,
+                opacity: 0.9,
+                blending: THREE.AdditiveBlending 
+            });
+            
+            const sun = new THREE.Mesh(geometry, material);
+            sun.name = 'SolarSystemMarkerMesh'; 
+            sun.userData = { type: 'sun' };
+            
+            const light = new THREE.PointLight(0xffd700, 3, 500); 
+            
+            const group = new THREE.Group();
+            group.add(sun);
+            group.add(light);
+            group.position.set(x, y, z); 
+            
+            solarSystemMarker = group; 
+            return group;
+        }
+
+        /**
+         * Tạo các điểm sao dọc theo mô hình cánh tay xoắn ốc logarit.
+         */
+        function createSpiralArms(armCount, coreRadius, armColor) {
+            const geometry = new THREE.BufferGeometry();
+            const vertices = [];
+            const colors = [];
+            
+            const A = 10;
+            const B = 0.2; 
+            const THICKNESS = 40; 
+            const totalStars = 30000; 
+
+            for (let i = 0; i < armCount; i++) {
+                const armOffset = (2 * Math.PI / armCount) * i;
+                
+                for (let j = 0; j < totalStars; j++) { 
+                    const radiusScale = j / totalStars;
+                    
+                    const phi = radiusScale * Math.PI * 10; 
+                    const r = A * Math.exp(B * phi) + coreRadius;
+                    
+                    if (r > GALACTIC_SIZE) continue; 
+                    
+                    const wobbleX = THREE.MathUtils.randFloatSpread(r * 0.05 + 10);
+                    const wobbleY = THREE.MathUtils.randFloatSpread(THICKNESS * (1 - radiusScale * 0.5)); 
+                    const wobbleZ = THREE.MathUtils.randFloatSpread(r * 0.05 + 10);
+                    
+                    const x = r * Math.cos(phi + armOffset) + wobbleX;
+                    const z = r * Math.sin(phi + armOffset) + wobbleZ;
+                    const y = wobbleY;
+
+                    vertices.push(x, y, z);
+                    
+                    const color = new THREE.Color();
+                    color.set(armColor).lerp(new THREE.Color(0xffffaa), 1 - radiusScale * 0.8);
+                    colors.push(color.r, color.g, color.b);
+                }
+            }
+
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+            const material = new THREE.PointsMaterial({
+                size: 4, 
+                sizeAttenuation: true, 
+                blending: THREE.AdditiveBlending, 
+                transparent: true,
+                opacity: 0.9,
+                vertexColors: true 
+            });
+
+            const points = new THREE.Points(geometry, material);
+            return points;
+        }
+        
+        /**
+         * Tạo Lớp Bụi/Khí Volumetric Phát Sáng
+         */
+        function createGalacticDustVolumetric(size) {
+            // Sử dụng hình học đĩa (DiscGeometry) rất mỏng
+            const geometry = new THREE.CylinderGeometry(size, size, 20, 64);
+            const material = new THREE.MeshBasicMaterial({ 
+                color: 0xaa5522, // Màu nâu đỏ, tượng trưng cho bụi
+                transparent: true,
+                opacity: 0.02, 
+                side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false // Quan trọng cho hiệu ứng xuyên thấu
+            });
+            
+            galacticDustMesh = new THREE.Mesh(geometry, material);
+            galacticDustMesh.name = 'GalacticDustMesh';
+            return galacticDustMesh;
+        }
+        
+        /**
+         * Quầng Vật Chất Tối (Dark Matter Halo)
+         */
+        let darkMatterHalo;
+        function createDarkMatterHalo(size, density) {
+            const geometry = new THREE.BufferGeometry();
+            const vertices = [];
+            
+            for (let i = 0; i < density / 2; i++) { 
+                const radius = size * Math.cbrt(Math.random()); 
+                const phi = Math.random() * Math.PI * 2;
+                const theta = Math.acos(Math.random() * 2 - 1);
+                
+                const x = radius * Math.sin(theta) * Math.cos(phi);
+                const y = radius * Math.sin(theta) * Math.sin(phi);
+                const z = radius * Math.cos(theta);
+                
+                vertices.push(x, y, z);
+            }
+            
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            
+            const material = new THREE.PointsMaterial({
+                color: 0xcccccc, 
+                size: 4, 
+                sizeAttenuation: true,
+                transparent: true,
+                opacity: settings.darkMatterOpacity 
+            });
+            
+            darkMatterHalo = new THREE.Points(geometry, material);
+            darkMatterHalo.name = 'DarkMatterHalo';
+            return darkMatterHalo;
+        }
+
+        // Tái tạo các hàm phụ thiếu
+        function createStarfieldBackground(radius, density) {
+            const geometry = new THREE.BufferGeometry();
+            const vertices = [];
+            const colors = [];
+            const color = new THREE.Color();
+            
+            for (let i = 0; i < density; i++) {
+                const r = radius * Math.random(); 
+                const phi = Math.random() * Math.PI * 2;
+                const theta = Math.acos(Math.random() * 2 - 1);
+
+                const x = r * Math.sin(theta) * Math.cos(phi);
+                const y = r * Math.sin(theta) * Math.sin(phi);
+                const z = r * Math.cos(theta);
+                
+                vertices.push(x, y, z);
+
+                const intensity = Math.random() * 0.5 + 0.5; 
+                color.setHSL(Math.random() * 0.2 + 0.5, 0.5, intensity); 
+                colors.push(color.r, color.g, color.b);
+            }
+            
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            
+            const material = new THREE.PointsMaterial({
+                size: 2.5, 
+                sizeAttenuation: true,
+                transparent: true,
+                opacity: 1.0, 
+                vertexColors: true 
+            });
+            
+            const background = new THREE.Points(geometry, material);
+            background.rotation.x = Math.PI / 2; 
+            background.name = 'StarfieldBackground';
+            return background;
+        }
+
+        function createTwinkleStars(radius, count) {
+            const geometry = new THREE.BufferGeometry();
+            const vertices = [];
+            const sizes = []; 
+            
+            for (let i = 0; i < count; i++) {
+                const r = radius * Math.random(); 
+                const phi = Math.random() * Math.PI * 2;
+                const theta = Math.acos(Math.random() * 2 - 1);
+
+                const x = r * Math.sin(theta) * Math.cos(phi);
+                const y = r * Math.sin(theta) * Math.sin(phi);
+                const z = r * Math.cos(theta);
+                
+                vertices.push(x, y, z);
+                sizes.push(Math.random() * 5 + 3); 
+            }
+            
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            geometry.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1)); 
+            
+            const material = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 8, 
+                sizeAttenuation: true,
+                blending: THREE.AdditiveBlending,
+                transparent: true,
+                opacity: 0.8
+            });
+            
+            twinkleStars = new THREE.Points(geometry, material);
+            twinkleStars.rotation.x = Math.PI / 2; 
+            twinkleStars.name = 'TwinkleStars';
+            return twinkleStars;
+        }
+        
+        function createAndromeda(position, size, density, color) {
+            const geometry = new THREE.BufferGeometry();
+            const vertices = [];
+            
+            const A = 12;
+            const B = 0.15;
+            
+            for (let i = 0; i < density; i++) {
+                const radiusScale = i / density;
+                const phi = radiusScale * Math.PI * 15;
+                const r = A * Math.exp(B * phi);
+                
+                if (r > size) continue;
+                
+                const wobbleX = THREE.MathUtils.randFloatSpread(r * 0.05);
+                const wobbleY = THREE.MathUtils.randFloatSpread(size / 30);
+                const wobbleZ = THREE.MathUtils.randFloatSpread(r * 0.05);
+                
+                const x = r * Math.cos(phi) + wobbleX;
+                const z = r * Math.sin(phi) + wobbleZ;
+                const y = wobbleY;
+
+                vertices.push(x, y, z);
+            }
+
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+
+            const material = new THREE.PointsMaterial({
+                color: color,
+                size: 5,
+                sizeAttenuation: true,
+                blending: THREE.AdditiveBlending,
+                transparent: true,
+                opacity: 0.8
+            });
+
+            const points = new THREE.Points(geometry, material);
+            points.rotation.x = Math.PI / 2; 
+            
+            const group = new THREE.Group();
+            group.add(points);
+            group.position.copy(position);
+            
+            return group;
+        }
+
+        // Tạo Tinh Vân (Nebulae)
+        function createNebula(position, color, size, density, name, type) {
+            const geometry = new THREE.BufferGeometry();
+            const vertices = [];
+            
+            for (let i = 0; i < density; i++) {
+                const x = position.x + THREE.MathUtils.randFloatSpread(size);
+                const y = position.y + THREE.MathUtils.randFloatSpread(size / 3);
+                const z = position.z + THREE.MathUtils.randFloatSpread(size);
+                
+                vertices.push(x, y, z);
+            }
+            
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+            
+            const material = new THREE.PointsMaterial({
+                color: color,
+                size: 120, 
+                sizeAttenuation: true,
+                blending: THREE.AdditiveBlending, 
+                transparent: true,
+                opacity: 0.05, 
+            });
+            
+            const nebula = new THREE.Points(geometry, material);
+            nebula.position.copy(position); 
+            nebula.name = name; 
+            nebula.userData = { type: type || 'nebula', name: name };
+            return nebula;
+        }
+
+
+        // === CORE INIT & RENDER ===
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000000); 
+            scene.fog = new THREE.FogExp2(0x000000, 0.0001); 
+
+            const aspectRatio = window.innerWidth / window.innerHeight;
+            camera = new THREE.PerspectiveCamera(60, aspectRatio, 1, 10000); 
+            
+            updateCameraPosition(); 
+            
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio); 
+            document.body.appendChild(renderer.domElement);
+            
+            clock = new THREE.Clock();
+
+            // Post-Processing Setup
+            composer = new THREE.EffectComposer(renderer);
+            composer.addPass(new THREE.RenderPass(scene, camera));
+            
+            bloomPass = new THREE.UnrealBloomPass(
+                new THREE.Vector2(window.innerWidth, window.innerHeight),
+                settings.bloomStrength, 
+                settings.bloomRadius, 
+                settings.bloomThreshold
+            );
+            composer.addPass(bloomPass);
+
+            // 1. Nền Sao
+            scene.add(createStarfieldBackground(5000, 40000)); 
+            twinkleStars = createTwinkleStars(5000, 3000); scene.add(twinkleStars);
+
+            // 2. Quầng Vật Chất Tối
+            darkMatterHalo = createDarkMatterHalo(3000, 80000); scene.add(darkMatterHalo);
+
+            // 3. Bụi Volumetric (WOW!)
+            galacticDustMesh = createGalacticDustVolumetric(GALACTIC_SIZE * 1.5);
+            scene.add(galacticDustMesh);
+
+            // 4. Lõi Thiên Hà (Có thể tương tác)
+            galacticCore = createGalacticCore(150, 20000, 0xffe9a0); 
+            scene.add(galacticCore);
+            clickableObjects.push(galacticCore.children.find(c => c.name === 'CoreMarker')); 
+
+            // 5. Các Cánh Tay Xoắn Ốc
+            const armCount = 4;
+            const armColors = [0x99ccff, 0x77aaff, 0x88bbff, 0x99ddff]; 
+            for(let i = 0; i < armCount; i++) {
+                const armColor = armColors[i % armColors.length];
+                scene.add(createSpiralArms(armCount, 150, armColor)); 
+            }
+
+            // 6. Tinh Vân
+            nebulaObjects.nebula1 = createNebula(new THREE.Vector3(500, 50, 300), 0xff6666, 200, 7000, 'Tinh Vân Đỏ', 'nebula1'); 
+            nebulaObjects.nebula2 = createNebula(new THREE.Vector3(-400, -80, -500), 0x6666ff, 250, 8000, 'Tinh Vân Xanh', 'nebula2'); 
+            nebulaObjects.nebula3 = createNebula(new THREE.Vector3(800, 120, -100), 0x66ff66, 150, 5000, 'Tinh Vân Lục', 'nebula3'); 
+            nebulaObjects.nebula4 = createNebula(new THREE.Vector3(-600, 150, 600), 0xffa500, 180, 6000, 'Tinh Vân Cam', 'nebula4'); 
+            scene.add(nebulaObjects.nebula1, nebulaObjects.nebula2, nebulaObjects.nebula3, nebulaObjects.nebula4);
+
+            // 7. Thiên Hà Tiên Nữ
+            andromedaGroup = createAndromeda(ANDROMEDA_INITIAL_POSITION.clone(), 1000, 40000, 0xccffcc); 
+            scene.add(andromedaGroup);
+            andromedaGroup.userData = { type: 'andromeda' }; 
+
+            // 8. Hệ Mặt Trời (Có thể tương tác)
+            solarSystemMarker = createSolarSystemMarker();
+            scene.add(solarSystemMarker);
+            clickableObjects.push(solarSystemMarker.children.find(c => c.name === 'SolarSystemMarkerMesh'));
+            
+            // 9. Line kết nối cho Collision
+            const lineMaterial = new THREE.LineBasicMaterial({ color: 0xff4444, linewidth: 2, transparent: true, opacity: 0.5 });
+            const lineGeometry = new THREE.BufferGeometry();
+            lineGeometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+            collisionLine = new THREE.Line(lineGeometry, lineMaterial);
+            scene.add(collisionLine);
+            collisionLine.visible = false;
+
+            // 10. Giao diện người dùng (dat.GUI)
+            setupGUI();
+
+            // 11. Cập nhật trạng thái nút orbit ban đầu
+            toggleOrbitMode(); // Gọi lần 1 để thiết lập trạng thái visual ban đầu
+
+            // 12. Các sự kiện điều khiển
+            window.addEventListener('resize', onWindowResize);
+            document.addEventListener('mousedown', onMouseDown, false);
+            document.addEventListener('mouseup', onMouseUp, false);
+            document.addEventListener('mousemove', onMouseMove, false);
+            document.addEventListener('wheel', onMouseWheel, false);
+            
+            document.addEventListener('touchstart', onTouchStart, { passive: false });
+            document.addEventListener('touchmove', onTouchMove, { passive: false });
+            document.addEventListener('touchend', onTouchEnd, false);
+            
+            document.addEventListener('click', onClick, false);
+            document.addEventListener('touchend', onTouchClick, false);
+        }
+        
+        // ... (Hàm handleInteraction, onClick, onTouchClick được giữ nguyên)
+        function handleInteraction(clientX, clientY) {
+            mouse.x = (clientX / window.innerWidth) * 2 - 1;
+            mouse.y = - (clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+
+            const intersects = raycaster.intersectObjects(clickableObjects, true);
+
+            if (intersects.length > 0) {
+                const object = intersects[0].object;
+                
+                let target = object;
+                while (target && !target.userData.type) {
+                    target = target.parent;
+                }
+                
+                if (target && target.userData.type) {
+                    const infoKey = target.userData.type;
+                    const info = OBJECT_INFO[infoKey];
+                    
+                    if (info) {
+                        showModal(info.title, info.content);
+                    }
+                }
+            }
+        }
+        
+        function onClick(event) {
+            if (event.target.closest('#controls') || event.target.closest('.dg') || event.target.closest('#fact-panel') || event.target.closest('#info-modal')) return; 
+            handleInteraction(event.clientX, event.clientY);
+        }
+        
+        let touchStartTime = 0;
+        let previousTouchPosition = null; 
+        function onTouchClick(event) {
+            const touchDuration = Date.now() - touchStartTime;
+            if (touchDuration < 300 && event.touches.length === 0) {
+                 if (event.target.closest('#controls') || event.target.closest('.dg') || event.target.closest('#fact-panel') || event.target.closest('#info-modal')) return;
+                 const touch = previousTouchPosition; 
+                 if (touch) {
+                     handleInteraction(touch.x, touch.y);
+                 }
+            }
+        }
+
+        function setupGUI() {
+            const gui = new dat.GUI({ autoPlace: false });
+            gui.domElement.id = 'gui';
+            
+            gui.domElement.style.position = 'absolute';
+            gui.domElement.style.top = '10px';
+            gui.domElement.style.right = '10px';
+            document.body.appendChild(gui.domElement);
+            
+            const bloomFolder = gui.addFolder('Hiệu ứng Phát Sáng (Bloom)');
+            bloomFolder.add(settings, 'bloomStrength', 0.1, 5.0).step(0.1).name('Cường Độ').onChange(value => { bloomPass.strength = value; });
+            bloomFolder.add(settings, 'bloomRadius', 0.0, 1.0).step(0.01).name('Bán Kính').onChange(value => { bloomPass.radius = value; });
+            bloomFolder.add(settings, 'bloomThreshold', 0.0, 0.1).step(0.001).name('Ngưỡng').onChange(value => { bloomPass.threshold = value; });
+            bloomFolder.open();
+            
+            const animFolder = gui.addFolder('Chuyển Động & Hiển Thị');
+            animFolder.add(settings, 'rotationSpeed', 0.0, 0.005).step(0.0001).name('Tốc Độ Quay Thiên Hà');
+            animFolder.add(settings, 'isOrbiting').name('Bay Tự Động Camera').onChange(toggleOrbitMode); // Liên kết GUI với hàm toggle
+            animFolder.add(settings, 'showDarkMatter').name('Hiện Vật Chất Tối').onChange(value => {
+                const dm = scene.getObjectByName('DarkMatterHalo');
+                if (dm) dm.visible = value;
+            });
+            animFolder.add(settings, 'darkMatterOpacity', 0.001, 0.05).step(0.001).name('Độ Mờ Vật Chất Tối').onChange(value => {
+                if (darkMatterHalo && darkMatterHalo.material) {
+                    darkMatterHalo.material.opacity = value;
+                    darkMatterHalo.material.needsUpdate = true;
+                }
+            });
+            animFolder.add(settings, 'collisionMode').name('Va Chạm Milkomeda (4.5 Tỷ Năm)');
+            animFolder.open();
+
+            const nebulaFolder = gui.addFolder('Điều Khiển Tinh Vân');
+            nebulaFolder.add(settings, 'showNebula1').name('Tinh Vân Đỏ').onChange(value => { if (nebulaObjects.nebula1) nebulaObjects.nebula1.visible = value; });
+            nebulaFolder.add(settings, 'showNebula2').name('Tinh Vân Xanh').onChange(value => { if (nebulaObjects.nebula2) nebulaObjects.nebula2.visible = value; });
+            nebulaFolder.add(settings, 'showNebula3').name('Tinh Vân Lục').onChange(value => { if (nebulaObjects.nebula3) nebulaObjects.nebula3.visible = value; });
+            nebulaFolder.add(settings, 'showNebula4').name('Tinh Vân Cam').onChange(value => { if (nebulaObjects.nebula4) nebulaObjects.nebula4.visible = value; });
+        }
+
+
+        // === LOGIC CAMERA VÀ TƯƠNG TÁC KÉO/CHẠM ===
+        
+        function updateCameraPosition() {
+            const maxVerticalAngle = Math.PI / 180 * 85;
+            cameraAngle.vertical = Math.max(-maxVerticalAngle, Math.min(maxVerticalAngle, cameraAngle.vertical));
+
+            const x = cameraDistance * Math.cos(cameraAngle.vertical) * Math.sin(cameraAngle.horizontal);
+            const y = cameraDistance * Math.sin(cameraAngle.vertical);
+            const z = cameraDistance * Math.cos(cameraAngle.vertical) * Math.cos(cameraAngle.horizontal);
+            
+            camera.position.set(x, y, z);
+            camera.lookAt(0, 0, 0); 
+        }
+
+        // Điều khiển chuột (PC) - Chỉ cho phép kéo khi KHÔNG tự động quay
+        function onMouseDown(event) {
+            if (settings.isOrbiting) return;
+            if (event.target.closest('#controls') || event.target.closest('.dg') || event.target.closest('#fact-panel') || event.target.closest('#info-modal')) return; 
+            isDragging = true;
+            previousMousePosition.x = event.clientX;
+            previousMousePosition.y = event.clientY;
+        }
+
+        function onMouseUp(event) {
+            isDragging = false;
+        }
+
+        function onMouseMove(event) {
+            if (!isDragging || settings.isOrbiting) return; 
+            
+            const deltaX = event.clientX - previousMousePosition.x;
+            const deltaY = event.clientY - previousMousePosition.y;
+
+            const rotationSpeed = 0.005;
+
+            targetCamera.hAngle -= deltaX * rotationSpeed;
+            targetCamera.vAngle += deltaY * rotationSpeed;
+
+            previousMousePosition.x = event.clientX;
+            previousMousePosition.y = event.clientY;
+        }
+
+        function onMouseWheel(event) {
+            const adaptiveZoomSpeed = cameraDistance * 0.0015; 
+            targetCamera.distance += event.deltaY * adaptiveZoomSpeed;
+            
+            targetCamera.distance = Math.max(100, Math.min(10000, targetCamera.distance)); 
+        }
+        
+        // Điều khiển cảm ứng (Mobile) - Chỉ cho phép kéo/zoom khi KHÔNG tự động quay
+        let initialPinchDistance = 0; 
+        
+        function getDistance(touch1, touch2) {
+            const dx = touch1.clientX - touch2.clientX;
+            const dy = touch1.clientY - touch2.clientY;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        function onTouchStart(event) {
+            if (event.target.closest('#controls') || event.target.closest('.dg') || event.target.closest('#fact-panel') || event.target.closest('#info-modal')) return;
+            event.preventDefault(); 
+            touchStartTime = Date.now();
+
+            if (event.touches.length === 1 && !settings.isOrbiting) {
+                isDragging = true;
+                previousMousePosition.x = event.touches[0].clientX;
+                previousMousePosition.y = event.touches[0].clientY;
+                previousTouchPosition = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+                initialPinchDistance = 0;
+            } else if (event.touches.length === 2) {
+                isDragging = false; 
+                initialPinchDistance = getDistance(event.touches[0], event.touches[1]);
+            }
+        }
+
+        function onTouchMove(event) {
+            event.preventDefault();
+
+            if (event.touches.length === 1 && isDragging && !settings.isOrbiting) {
+                const deltaX = event.touches[0].clientX - previousMousePosition.x;
+                const deltaY = event.touches[0].clientY - previousMousePosition.y;
+
+                const rotationSpeed = 0.007;
+
+                targetCamera.hAngle -= deltaX * rotationSpeed;
+                targetCamera.vAngle += deltaY * rotationSpeed;
+
+                previousMousePosition.x = event.touches[0].clientX;
+                previousMousePosition.y = event.touches[0].clientY;
+                previousTouchPosition = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+
+            } else if (event.touches.length === 2 && initialPinchDistance > 0) {
+                const currentPinchDistance = getDistance(event.touches[0], event.touches[1]);
+                const pinchDelta = currentPinchDistance - initialPinchDistance;
+
+                const adaptiveZoomSpeed = cameraDistance * 0.003; 
+
+                targetCamera.distance -= pinchDelta * adaptiveZoomSpeed; 
+                
+                targetCamera.distance = Math.max(100, Math.min(10000, targetCamera.distance)); 
+                
+                initialPinchDistance = currentPinchDistance; 
+            }
+        }
+
+        function onTouchEnd(event) {
+            isDragging = false;
+            if (event.touches.length < 2) { 
+                initialPinchDistance = 0;
+            }
+        }
+
+        function startFactRotation() {
+            let factIndex = 0;
+            const factElement = document.getElementById('current-fact');
+
+            const updateFact = () => {
+                if (factElement) {
+                    factElement.style.opacity = '0';
+                    setTimeout(() => {
+                        factElement.textContent = FACTS[factIndex];
+                        factElement.style.opacity = '1';
+                        factIndex = (factIndex + 1) % FACTS.length;
+                    }, 500); 
+                }
+            };
+
+            updateFact();
+            setInterval(updateFact, 10000); 
+        }
+        
+        // === VÒNG LẶP HOẠT HÌNH ===
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (!composer || !scene || !camera || !clock) return; 
+            
+            const delta = clock.getDelta();
+            const time = clock.getElapsedTime();
+
+            // TỰ ĐỘNG QUAY CAMERA
+            if (settings.isOrbiting) {
+                targetCamera.hAngle += 0.0005; // Tốc độ quay chậm
+            }
+
+            // 1. LERPING CAMERA (Chuyển đổi góc nhìn mượt mà)
+            cameraDistance = THREE.MathUtils.lerp(cameraDistance, targetCamera.distance, LERP_FACTOR);
+            cameraAngle.horizontal = THREE.MathUtils.lerp(cameraAngle.horizontal, targetCamera.hAngle, LERP_FACTOR);
+            cameraAngle.vertical = THREE.MathUtils.lerp(cameraAngle.vertical, targetCamera.vAngle, LERP_FACTOR);
+            updateCameraPosition(); 
+
+            // 2. Quay Dải Ngân Hà
+            scene.rotation.y += settings.rotationSpeed; 
+            
+            // 3. Hoạt ảnh Solar System Marker (nhấp nháy nhẹ)
+            if (solarSystemMarker) {
+                const scaleFactor = 1 + Math.sin(time * 5) * 0.05; 
+                solarSystemMarker.children.find(c => c.name === 'SolarSystemMarkerMesh').scale.set(scaleFactor, scaleFactor, scaleFactor);
+            }
+
+            // 4. Lõi Thiên Hà Pulse (WOW!)
+            if (galacticCore) {
+                const coreMarker = galacticCore.children.find(c => c.name === 'CoreMarker');
+                if (coreMarker) {
+                    const pulse = 1.0 + Math.sin(time * 3) * 0.08; // Nhịp đập chậm
+                    coreMarker.scale.set(3.0 * pulse, 3.0 * pulse, 3.0 * pulse);
+                }
+            }
+
+
+            // 5. Logic Va Chạm Milkomeda & Line Hấp Dẫn (WOW!)
+            if (andromedaGroup) {
+                const targetPosition = settings.collisionMode ? ANDROMEDA_COLLISION_POSITION : ANDROMEDA_INITIAL_POSITION;
+                const currentPosition = andromedaGroup.position;
+
+                const moveSpeed = settings.collisionMode ? COLLISION_SPEED * delta : COLLISION_SPEED * delta * 0.5;
+                
+                const distance = currentPosition.distanceTo(targetPosition);
+                if (distance > 1) {
+                    currentPosition.lerp(targetPosition, moveSpeed / distance);
+                }
+                
+                andromedaGroup.rotation.y += 0.0005;
+
+                // Cập nhật Line Hấp Dẫn
+                if (settings.collisionMode && distance < 6000) { // Hiện line khi Andromeda đủ gần
+                    collisionLine.visible = true;
+                    
+                    const positions = collisionLine.geometry.attributes.position.array;
+                    
+                    // Điểm 1: Tâm Dải Ngân Hà (0, 0, 0)
+                    positions[0] = 0; positions[1] = 0; positions[2] = 0;
+                    
+                    // Điểm 2: Vị trí của Thiên Hà Tiên Nữ
+                    positions[3] = currentPosition.x; 
+                    positions[4] = currentPosition.y; 
+                    positions[5] = currentPosition.z; 
+                    
+                    collisionLine.geometry.attributes.position.needsUpdate = true;
+
+                    // Nhấp nháy Line để thêm hiệu ứng
+                    collisionLine.material.opacity = 0.5 + Math.sin(time * 10) * 0.2;
+                    collisionLine.material.needsUpdate = true;
+
+                } else {
+                    collisionLine.visible = false;
+                }
+            }
+            
+            // 6. Hoạt ảnh sao nhấp nháy
+            if (twinkleStars && twinkleStars.geometry.attributes.size) {
+                const sizesAttribute = twinkleStars.geometry.attributes.size;
+                for (let i = 0; i < sizesAttribute.count; i++) {
+                    const speed = 5 + (i % 7) * 0.5; 
+                    const baseSize = sizesAttribute.array[i]; // Lấy base size từ attribute
+                    const newSize = baseSize * (1 + Math.sin(time * speed + i * 0.1) * 0.5); 
+                    sizesAttribute.array[i] = newSize;
+                }
+                sizesAttribute.needsUpdate = true;
+            }
+
+
+            // Render
+            composer.render();
+        }
+
+        // Khởi động ứng dụng
+        window.onload = function () {
+            try {
+                init();
+                animate();
+                startFactRotation(); 
+            } catch (error) {
+                console.error("Lỗi trong quá trình khởi tạo 3D:", error);
+                document.body.innerHTML = `
+                    <div class="p-8 text-center text-red-400 bg-gray-900 absolute inset-0 flex items-center justify-center flex-col">
+                        <h1 class="text-3xl font-bold mb-4">Lỗi Mô Phỏng Dải Ngân Hà</h1>
+                        <p class="text-lg">Không thể khởi tạo mô phỏng 3D. Vui lòng kiểm tra console để biết chi tiết lỗi.</p>
+                        <p class="text-sm mt-3">Chi tiết lỗi: ${error.message}</p>
+                    </div>`;
+            }
+        }
+        
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight); 
+        }
+
+    </script>
+</body>
+</html>
